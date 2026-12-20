@@ -34,7 +34,6 @@ public class CompetitionMonitorService : ICompetitionMonitorService {
     private bool isMonitoring;
     private int isChecking;
     private DateTime lastBackgroundCheck = DateTime.UtcNow;
-    private IReadOnlyList<UndercutItem> undercuts = new List<UndercutItem>();
 
     // Tracks previously notified undercuts to prevent chat spam
     private HashSet<uint> knownUndercutItemIds = new();
@@ -155,12 +154,6 @@ public class CompetitionMonitorService : ICompetitionMonitorService {
                 this.logger.Error(ex, $"Failed to force-refresh prices after local listing modification for item {itemId}.");
             }
         });
-    }
-
-    public Task CheckUndercutForItemAsync(uint itemId) => Task.CompletedTask;
-
-    public IReadOnlyList<UndercutItem> GetInternalUndercutItems() {
-        return this.undercuts;
     }
 
     public async Task CheckUndercutsAsync() {

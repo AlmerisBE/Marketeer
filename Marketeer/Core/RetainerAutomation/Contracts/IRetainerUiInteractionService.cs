@@ -19,7 +19,6 @@ public interface IRetainerUiInteractionService {
     void CloseItemSearchResult();
     void OpenContextMenuForSellList(int uiIndex);
     void SelectContextMenuItem(int index);
-    void ConfirmPriceUpdate(uint newPrice);
     void ConfirmYesNo();
     int GetContextMenuItemIndex(string localizedText);
     int GetContextMenuItemIndex(IEnumerable<string> localizedTexts);

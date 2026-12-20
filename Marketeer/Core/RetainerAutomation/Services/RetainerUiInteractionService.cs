@@ -35,32 +35,22 @@ public unsafe class RetainerUiInteractionService : IRetainerUiInteractionService
     }
 
     public bool IsRetainerAvailable(string retainerName) {
-        if (!this.IsAddonReady("RetainerList")) return false;
-
-        var manager = FFXIVClientStructs.FFXIV.Client.Game.RetainerManager.Instance();
-        if (manager == null) return false;
-
-        for (uint i = 0; i < 10; i++) {
-            var retainer = manager->GetRetainerBySortedIndex(i);
-
-            if (retainer != null && retainer->RetainerId != 0) {
-                var nameSpan = retainer->Name;
-                var nullIndex = nameSpan.IndexOf((byte)0);
-                var actualSpan = nullIndex >= 0 ? nameSpan[..nullIndex] : nameSpan;
-                var name = Encoding.UTF8.GetString(actualSpan);
-
-                if (name.Equals(retainerName, StringComparison.OrdinalIgnoreCase)) return true;
-            }
-        }
-
-        return false;
+        return this.FindRetainerSortedIndex(retainerName) >= 0;
     }
 
     public bool SelectRetainer(string retainerName) {
-        if (!this.IsAddonReady("RetainerList")) return false;
+        int index = this.FindRetainerSortedIndex(retainerName);
+        if (index < 0) return false;
+
+        this.SelectRetainer(index);
+        return true;
+    }
+
+    private int FindRetainerSortedIndex(string retainerName) {
+        if (!this.IsAddonReady("RetainerList")) return -1;
 
         var manager = FFXIVClientStructs.FFXIV.Client.Game.RetainerManager.Instance();
-        if (manager == null) return false;
+        if (manager == null) return -1;
 
         for (uint i = 0; i < 10; i++) {
             var retainer = manager->GetRetainerBySortedIndex(i);
@@ -71,14 +61,11 @@ public unsafe class RetainerUiInteractionService : IRetainerUiInteractionService
                 var actualSpan = nullIndex >= 0 ? nameSpan[..nullIndex] : nameSpan;
                 var name = Encoding.UTF8.GetString(actualSpan);
 
-                if (name.Equals(retainerName, StringComparison.OrdinalIgnoreCase)) {
-                    this.SelectRetainer((int)i);
-                    return true;
-                }
+                if (name.Equals(retainerName, StringComparison.OrdinalIgnoreCase)) return (int)i;
             }
         }
 
-        return false;
+        return -1;
     }
 
     public void SelectRetainer(int index) {
@@ -299,10 +286,6 @@ public unsafe class RetainerUiInteractionService : IRetainerUiInteractionService
             confirmValues[0].Int = 0;
             addon->AtkUnitBase.FireCallback(1u, confirmValues, true);
         }
-    }
-
-    public unsafe void ConfirmPriceUpdate(uint newPrice) {
-        this.SetPriceAndConfirm(newPrice);
     }
 
     public unsafe void CloseItemSearchResult() {
