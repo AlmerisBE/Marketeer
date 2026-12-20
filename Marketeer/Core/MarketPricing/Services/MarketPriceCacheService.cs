@@ -23,6 +23,8 @@ public class MarketPriceCacheService : IMarketPriceCacheService, IDisposable {
 
     private ConcurrentDictionary<string, CachedPriceData> cache = new();
     private SemaphoreSlim fetchSemaphore = new SemaphoreSlim(1, 1);
+    private CancellationTokenSource disposeCts = new();
+    private volatile bool isDisposed;
 
     public event Action<uint, IEnumerable<uint>>? PricesUpdated;
 
@@ -53,7 +55,7 @@ public class MarketPriceCacheService : IMarketPriceCacheService, IDisposable {
         var results = new List<MarketItemPricing>();
         var distinctIds = itemIds.Distinct().ToList();
         var idsToFetch = new List<uint>();
-        var cacheDuration = TimeSpan.FromMinutes(this.configService.GetConfig().UniversalisCacheMinutes);
+        var cacheDuration = TimeSpan.FromMinutes(Math.Max(1, this.configService.GetConfig().UniversalisCacheMinutes));
 
         // Phase 1: Optimistic read (No locks, extremely fast)
         foreach (var id in distinctIds) {
@@ -64,8 +66,16 @@ public class MarketPriceCacheService : IMarketPriceCacheService, IDisposable {
             else idsToFetch.Add(id);
         }
 
-        if (idsToFetch.Count > 0) {
-            await this.fetchSemaphore.WaitAsync();
+        if (idsToFetch.Count > 0 && !this.isDisposed) {
+            bool acquired = false;
+            try {
+                await this.fetchSemaphore.WaitAsync(this.disposeCts.Token);
+                acquired = true;
+            }
+            catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException) {
+                return results;
+            }
+
             try {
                 // Phase 2: Double-Checked Locking
                 var missingIds = new List<uint>();
@@ -133,7 +143,14 @@ public class MarketPriceCacheService : IMarketPriceCacheService, IDisposable {
                 }
             }
             finally {
-                this.fetchSemaphore.Release();
+                if (acquired && !this.isDisposed) {
+                    try {
+                        this.fetchSemaphore.Release();
+                    }
+                    catch (ObjectDisposedException) {
+                        // Safe no-op during plugin unload
+                    }
+                }
             }
         }
 
@@ -146,20 +163,22 @@ public class MarketPriceCacheService : IMarketPriceCacheService, IDisposable {
         var nqKey = $"{worldId}_{nqId}";
         var hqKey = $"{worldId}_{hqId}";
 
-        // Update NQ cache explicitly
+        // Update NQ cache explicitly while preserving existing velocity & average price metadata
         uint nqAvg = this.cache.TryGetValue(nqKey, out var nqExisting) ? nqExisting.Pricing.AverageSalePrice : 0;
+        float nqVelocity = nqExisting?.Pricing.SalesPerDay ?? 0f;
         this.cache[nqKey] = new CachedPriceData {
             ItemId = nqId,
-            Pricing = new MarketItemPricing { ItemId = nqId, Listings = prices.ToList(), AverageSalePrice = nqAvg },
+            Pricing = new MarketItemPricing { ItemId = nqId, Listings = prices.ToList(), AverageSalePrice = nqAvg, SalesPerDay = nqVelocity },
             LastUpdated = DateTime.UtcNow,
             Source = PriceSourceType.LocalScanner
         };
 
         // Update HQ cache explicitly to ensure PriceCalculationService accesses the full mixed context
         uint hqAvg = this.cache.TryGetValue(hqKey, out var hqExisting) ? hqExisting.Pricing.AverageSalePrice : 0;
+        float hqVelocity = hqExisting?.Pricing.SalesPerDay ?? 0f;
         this.cache[hqKey] = new CachedPriceData {
             ItemId = hqId,
-            Pricing = new MarketItemPricing { ItemId = hqId, Listings = prices.ToList(), AverageSalePrice = hqAvg },
+            Pricing = new MarketItemPricing { ItemId = hqId, Listings = prices.ToList(), AverageSalePrice = hqAvg, SalesPerDay = hqVelocity },
             LastUpdated = DateTime.UtcNow,
             Source = PriceSourceType.LocalScanner
         };
@@ -170,6 +189,9 @@ public class MarketPriceCacheService : IMarketPriceCacheService, IDisposable {
     }
 
     public void Dispose() {
+        this.isDisposed = true;
+        this.disposeCts.Cancel();
         this.fetchSemaphore.Dispose();
+        this.disposeCts.Dispose();
     }
 }

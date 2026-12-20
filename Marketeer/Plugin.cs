@@ -14,6 +14,8 @@ public sealed class Plugin : IDalamudPlugin {
     private ServiceProvider serviceProvider;
     private IDalamudPluginInterface pluginInterface;
     private WindowSystem windowSystem;
+    private IThemeService? themeService;
+    private MainWindow? mainWindow;
 
     public Plugin(
         IDalamudPluginInterface pluginInterface,
@@ -67,20 +69,20 @@ public sealed class Plugin : IDalamudPlugin {
             this.windowSystem.AddWindow(window);
         }
 
+        this.themeService = this.serviceProvider.GetService<IThemeService>();
+        this.mainWindow = this.serviceProvider.GetService<MainWindow>();
+
         this.pluginInterface.UiBuilder.Draw += this.OnDrawUi;
         this.pluginInterface.UiBuilder.OpenConfigUi += this.OnOpenConfigUi;
     }
 
     private void OnDrawUi() {
-        var themeService = this.serviceProvider.GetService<IThemeService>();
-
-        using var scope = themeService?.ApplyTheme();
+        using var scope = this.themeService?.ApplyTheme();
         this.windowSystem.Draw();
     }
 
     private void OnOpenConfigUi() {
-        var mainWindow = this.serviceProvider.GetService<MainWindow>();
-        if (mainWindow != null) mainWindow.IsOpen = true;
+        if (this.mainWindow != null) this.mainWindow.IsOpen = true;
     }
 
     public void Dispose() {

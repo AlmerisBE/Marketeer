@@ -43,7 +43,7 @@ public class SalesHistoryScraper : ISalesHistoryScraper {
         }
 
         var addon = (AtkUnitBase*)addonPtr.Address;
-        if (!addon->IsVisible) return records;
+        if (!addon->IsVisible || addon->UldManager.NodeList == null) return records;
 
         AtkComponentNode* listComponentNode = null;
 
@@ -58,13 +58,14 @@ public class SalesHistoryScraper : ISalesHistoryScraper {
         if (listComponentNode == null || listComponentNode->Component == null) return records;
 
         var listComponent = listComponentNode->Component;
+        if (listComponent->UldManager.NodeList == null) return records;
 
         for (int i = 0; i < listComponent->UldManager.NodeListCount; i++) {
             var listItemNode = listComponent->UldManager.NodeList[i];
             if (listItemNode == null || (ushort)listItemNode->Type < 1000 || !listItemNode->IsVisible()) continue;
 
             var listItemComponent = ((AtkComponentNode*)listItemNode)->Component;
-            if (listItemComponent == null) continue;
+            if (listItemComponent == null || listItemComponent->UldManager.NodeList == null) continue;
 
             try {
                 var textNodes = new Dictionary<uint, string>();
@@ -81,7 +82,7 @@ public class SalesHistoryScraper : ISalesHistoryScraper {
                     else if ((ushort)childNode->Type >= 1000) {
                         var innerComponent = ((AtkComponentNode*)childNode)->Component;
 
-                        if (innerComponent != null) {
+                        if (innerComponent != null && innerComponent->UldManager.NodeList != null) {
                             for (int k = 0; k < innerComponent->UldManager.NodeListCount; k++) {
                                 var innerChild = innerComponent->UldManager.NodeList[k];
 

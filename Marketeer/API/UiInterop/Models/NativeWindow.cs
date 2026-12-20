@@ -96,7 +96,7 @@ public unsafe class NativeWindow : INativeWindow {
                 values[i].Type = AtkValueType.Int;
                 values[i].Int = boolValue ? 1 : 0;
             }
-            else this.logger.Warning($"[NativeWindow] Unsupported argument type '{args[i].GetType().Name}' at index {i} for callback.");
+            else this.logger.Warning($"[NativeWindow] Unsupported argument type '{args[i]?.GetType().Name ?? "null"}' at index {i} for callback.");
         }
 
         this.logger.Debug($"[NativeWindow] Sending callback to '{this.Name}' with {args.Length} arguments (Event ID: {args[0]}).");
@@ -114,7 +114,7 @@ public unsafe class NativeWindow : INativeWindow {
     }
 
     private void ExtractElementsRecursively(AtkUldManager* uldManager, List<INativeUiElement> elements, bool ignoreRawText) {
-        if (uldManager == null) return;
+        if (uldManager == null || uldManager->NodeList == null) return;
 
         for (int i = 0; i < uldManager->NodeListCount; i++) {
             var node = uldManager->NodeList[i];
@@ -150,7 +150,7 @@ public unsafe class NativeWindow : INativeWindow {
     }
 
     private string GetAggregatedTextDirect(AtkUldManager* uldManager) {
-        if (uldManager == null) return string.Empty;
+        if (uldManager == null || uldManager->NodeList == null) return string.Empty;
 
         var sb = new StringBuilder();
 

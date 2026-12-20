@@ -47,13 +47,15 @@ public class CharacterTrackerService : ICharacterTrackerService, IDisposable {
 
     public IReadOnlyList<TrackedCharacter> GetKnownCharacters() {
         var config = this.configService.GetConfig();
-        return config.FinancialRecords.Values.Select(c => new TrackedCharacter {
-            Name = c.CharacterName,
-            HomeWorldId = c.HomeWorldId,
-            CompanyTag = c.CompanyTag,
-            LastScanDate = c.LastScanDate,
-            RetainerCount = c.Retainers.Count
-        }).ToList();
+        lock (config) {
+            return config.FinancialRecords.Values.Select(c => new TrackedCharacter {
+                Name = c.CharacterName,
+                HomeWorldId = c.HomeWorldId,
+                CompanyTag = c.CompanyTag,
+                LastScanDate = c.LastScanDate,
+                RetainerCount = c.Retainers.Count
+            }).ToList();
+        }
     }
 
     public void RecordCurrentCharacter() {
@@ -69,23 +71,24 @@ public class CharacterTrackerService : ICharacterTrackerService, IDisposable {
             var companyTag = localPlayer.CompanyTag.TextValue ?? string.Empty;
 
             var config = this.configService.GetConfig();
+            lock (config) {
+                if (!config.FinancialRecords.TryGetValue(storageKey, out var charData)) {
+                    charData = new CharacterFinancialData {
+                        CharacterName = characterName,
+                        HomeWorldId = worldId,
+                    };
+                    config.FinancialRecords[storageKey] = charData;
+                }
 
-            if (!config.FinancialRecords.TryGetValue(storageKey, out var charData)) {
-                charData = new CharacterFinancialData {
-                    CharacterName = characterName,
-                    HomeWorldId = worldId,
-                };
-                config.FinancialRecords[storageKey] = charData;
+                charData.CompanyTag = companyTag;
+                charData.LastScanDate = DateTime.UtcNow;
+
+                charData.CharacterGil = (ulong)this.inventoryService.GetItemCountInInventory(1);
+
+                this.UpdatePlayerCrystals(storageKey);
+
+                this.configService.Save();
             }
-
-            charData.CompanyTag = companyTag;
-            charData.LastScanDate = DateTime.UtcNow;
-
-            charData.CharacterGil = (ulong)this.inventoryService.GetItemCountInInventory(1);
-
-            this.UpdatePlayerCrystals(storageKey);
-
-            this.configService.Save();
         }
         catch (Exception ex) {
             this.logger?.Error(ex, "Failed to record current character safely.");
@@ -129,9 +132,16 @@ public class CharacterTrackerService : ICharacterTrackerService, IDisposable {
 
         var storageKey = $"{name}_{homeWorldId}";
         var config = this.configService.GetConfig();
+        bool removed;
 
-        if (config.FinancialRecords.Remove(storageKey)) {
-            this.configService.Save();
+        lock (config) {
+            removed = config.FinancialRecords.Remove(storageKey);
+            if (removed) {
+                this.configService.Save();
+            }
+        }
+
+        if (removed) {
             this.CharacterForgotten?.Invoke(name, homeWorldId);
         }
     }

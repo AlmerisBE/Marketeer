@@ -80,7 +80,7 @@ public class NativeRetainerListHighlighterService : IDisposable {
     }
 
     private unsafe void TraverseAndHighlight(AtkUldManager* uldManager, Dictionary<string, (int Decreases, int Increases, int Cancels)> actions) {
-        if (uldManager == null) return;
+        if (uldManager == null || uldManager->NodeList == null) return;
 
         for (int i = 0; i < uldManager->NodeListCount; i++) {
             var node = uldManager->NodeList[i];
@@ -147,8 +147,9 @@ public class NativeRetainerListHighlighterService : IDisposable {
                         var encoded = Encoding.UTF8.GetBytes(newTextStr).Concat(new byte[] { 0 }).ToArray();
                         bool needsUpdate = true;
 
-                        if (marketItemsNode->NodeText.BufUsed >= encoded.Length) {
-                            var currentBytes = new ReadOnlySpan<byte>((byte*)marketItemsNode->NodeText.StringPtr, encoded.Length);
+                        var marketStringPtr = (byte*)marketItemsNode->NodeText.StringPtr;
+                        if (marketStringPtr != null && marketItemsNode->NodeText.BufUsed >= encoded.Length) {
+                            var currentBytes = new ReadOnlySpan<byte>(marketStringPtr, encoded.Length);
                             if (currentBytes.SequenceEqual(encoded)) needsUpdate = false;
                         }
 
@@ -164,7 +165,7 @@ public class NativeRetainerListHighlighterService : IDisposable {
     }
 
     private unsafe void CollectVisibleTextNodes(AtkUldManager* uldManager, List<nint> list) {
-        if (uldManager == null) return;
+        if (uldManager == null || uldManager->NodeList == null) return;
 
         for (int i = 0; i < uldManager->NodeListCount; i++) {
             var node = uldManager->NodeList[i];

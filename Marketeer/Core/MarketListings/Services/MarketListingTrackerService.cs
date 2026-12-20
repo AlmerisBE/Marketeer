@@ -51,6 +51,7 @@ public class MarketListingTrackerService : IMarketListingTrackerService, IDispos
     public void RegisterPriceUpdate(ulong retainerId, uint itemId, uint newPrice) {
         this.pendingPriceUpdates[itemId] = (newPrice, DateTime.Now.AddSeconds(5));
 
+        bool updated = false;
         var config = this.configService.GetConfig();
         lock (config) {
             foreach (var charData in config.FinancialRecords.Values) {
@@ -64,12 +65,16 @@ public class MarketListingTrackerService : IMarketListingTrackerService, IDispos
                         if (listing.PricePerUnit != newPrice) {
                             listing.PricePerUnit = newPrice;
                             this.configService.Save();
-                            this.LocalListingModified?.Invoke(itemId);
+                            updated = true;
                         }
-                        return;
+                        break;
                     }
                 }
             }
+        }
+
+        if (updated) {
+            this.LocalListingModified?.Invoke(itemId);
         }
     }
 
@@ -103,6 +108,7 @@ public class MarketListingTrackerService : IMarketListingTrackerService, IDispos
 
         var fetchedListings = this.listingProvider.GetActiveRetainerListings();
         var config = this.configService.GetConfig();
+        HashSet<uint>? itemsToNotify = null;
 
         lock (config) {
             RetainerFinancialData? targetRetainer = null;
@@ -194,10 +200,13 @@ public class MarketListingTrackerService : IMarketListingTrackerService, IDispos
             if (isModified || isFirstScan) {
                 this.configService.Save();
                 this.logger.Debug($"[MarketListingTrackerService] State modified. Saved {fetchedListings.Count} listings for retainer {retainerId}.");
+                itemsToNotify = modifiedItems;
+            }
+        }
 
-                foreach (var itemId in modifiedItems) {
-                    this.LocalListingModified?.Invoke(itemId);
-                }
+        if (itemsToNotify != null) {
+            foreach (var itemId in itemsToNotify) {
+                this.LocalListingModified?.Invoke(itemId);
             }
         }
 

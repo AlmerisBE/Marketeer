@@ -14,6 +14,8 @@ public class ThemeService : IThemeService {
     private IConfigurationService configService;
     private ILoggerService logger;
 
+    private (ImGuiCol Color, Vector4 Value)[] cachedImGuiColors = Array.Empty<(ImGuiCol, Vector4)>();
+
     public ThemeDefinition CurrentTheme { get; private set; }
 
     public ThemeService(IThemeRepository repository, IConfigurationService configService, ILoggerService logger) {
@@ -38,6 +40,14 @@ public class ThemeService : IThemeService {
             this.logger.Warning($"Theme '{themeName}' could not be loaded. Falling back to default.");
             this.CurrentTheme = this.repository.GetTheme("Default") ?? new ThemeDefinition { Name = "Default" };
         }
+
+        var parsedColors = new List<(ImGuiCol, Vector4)>();
+        foreach (var kvp in this.CurrentTheme.Palette) {
+            if (Enum.TryParse<ImGuiCol>(kvp.Key, out var imguiCol)) {
+                parsedColors.Add((imguiCol, this.ParseHex(kvp.Value)));
+            }
+        }
+        this.cachedImGuiColors = parsedColors.ToArray();
     }
 
     public Vector4 GetCustomColor(string key, Vector4 fallback) {
@@ -48,14 +58,11 @@ public class ThemeService : IThemeService {
     }
 
     public IDisposable ApplyTheme() {
-        int pushCount = 0;
-        foreach (var kvp in this.CurrentTheme.Palette) {
-            if (Enum.TryParse<ImGuiCol>(kvp.Key, out var imguiCol)) {
-                ImGui.PushStyleColor(imguiCol, this.ParseHex(kvp.Value));
-                pushCount++;
-            }
+        var colors = this.cachedImGuiColors;
+        for (int i = 0; i < colors.Length; i++) {
+            ImGui.PushStyleColor(colors[i].Color, colors[i].Value);
         }
-        return new ThemeScope(pushCount);
+        return new ThemeScope(colors.Length);
     }
 
     private Vector4 ParseHex(string hex) {

@@ -62,7 +62,7 @@ public class LocalMarketViewScanner : ILocalMarketViewScanner, IDisposable {
         if ((DateTime.Now - this.lastScanTime).TotalMilliseconds < 1500) return;
 
         var addon = (AtkUnitBase*)args.Addon.Address;
-        if (addon == null || !addon->IsVisible) return;
+        if (addon == null || !addon->IsVisible || addon->UldManager.NodeList == null) return;
 
         var localPlayer = this.objectTable.LocalPlayer;
         if (localPlayer == null || localPlayer.CurrentWorld.RowId == 0) return;
@@ -119,7 +119,7 @@ public class LocalMarketViewScanner : ILocalMarketViewScanner, IDisposable {
     }
 
     private unsafe void ExtractListingsFromComponent(AtkUldManager* uldManager, uint baseItemId, List<LowestPriceResult> results) {
-        if (uldManager == null) return;
+        if (uldManager == null || uldManager->NodeList == null) return;
 
         for (int i = 0; i < uldManager->NodeListCount; i++) {
             var node = uldManager->NodeList[i];
@@ -129,7 +129,7 @@ public class LocalMarketViewScanner : ILocalMarketViewScanner, IDisposable {
                 var listRowNode = (AtkComponentNode*)node;
                 var rowComponent = listRowNode->Component;
 
-                if (rowComponent != null) {
+                if (rowComponent != null && rowComponent->UldManager.NodeList != null) {
                     var textNodes = new List<(float X, string Text)>();
                     bool isHq = false;
 
@@ -179,7 +179,12 @@ public class LocalMarketViewScanner : ILocalMarketViewScanner, IDisposable {
             return MemoryHelper.ReadSeStringNullTerminated(stringPtr).TextValue ?? string.Empty;
         }
         catch (Exception) {
-            return MemoryHelper.ReadStringNullTerminated(stringPtr);
+            try {
+                return MemoryHelper.ReadStringNullTerminated(stringPtr);
+            }
+            catch (Exception) {
+                return string.Empty;
+            }
         }
     }
 

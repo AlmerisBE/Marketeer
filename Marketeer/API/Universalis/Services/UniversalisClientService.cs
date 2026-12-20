@@ -7,6 +7,7 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Marketeer.API.Universalis.Services;
@@ -14,6 +15,7 @@ namespace Marketeer.API.Universalis.Services;
 public class UniversalisClientService : IUniversalisClient, IDisposable {
     private HttpClient httpClient;
     private ILoggerService logger;
+    private CancellationTokenSource disposeCts = new();
 
     public UniversalisClientService(ILoggerService logger, HttpMessageHandler? handler = null) {
         this.logger = logger;
@@ -45,7 +47,8 @@ public class UniversalisClientService : IUniversalisClient, IDisposable {
                 var batch = idsList.Skip(i).Take(batchSize).ToList();
                 var idsString = string.Join(",", batch);
 
-                HttpResponseMessage? response = null;
+                var cancellationToken = this.disposeCts.Token;
+                string? content = null;
                 bool success = false;
                 bool is404 = false;
                 int attemptsUsed = 0;
@@ -53,9 +56,10 @@ public class UniversalisClientService : IUniversalisClient, IDisposable {
                 for (int attempt = 1; attempt <= maxRetries; attempt++) {
                     attemptsUsed = attempt;
                     try {
-                        response = await this.httpClient.GetAsync($"{worldId}/{idsString}?entries=10");
+                        using var response = await this.httpClient.GetAsync($"{worldId}/{idsString}?entries=10", cancellationToken);
 
                         if (response.IsSuccessStatusCode) {
+                            content = await response.Content.ReadAsStringAsync(cancellationToken);
                             success = true;
                             break;
                         }
@@ -67,17 +71,30 @@ public class UniversalisClientService : IUniversalisClient, IDisposable {
                         }
 
                         if (this.IsTransientError(response.StatusCode)) {
-                            this.logger.Warning($"Universalis API returned {response.StatusCode} for batch on world {worldId} (Attempt {attempt}/{maxRetries}). Retrying in {attempt * 2}s...");
-                            await Task.Delay(TimeSpan.FromSeconds(attempt * 2));
+                            if (attempt < maxRetries) {
+                                this.logger.Warning($"Universalis API returned {response.StatusCode} for batch on world {worldId} (Attempt {attempt}/{maxRetries}). Retrying in {attempt * 2}s...");
+                                await Task.Delay(TimeSpan.FromSeconds(attempt * 2), cancellationToken);
+                            }
+                            else {
+                                this.logger.Warning($"Universalis API returned {response.StatusCode} for batch on world {worldId} (Attempt {attempt}/{maxRetries}).");
+                            }
                         }
                         else {
                             this.logger.Warning($"Universalis API returned {response.StatusCode} for batch on world {worldId}. Skipping batch.");
                             break;
                         }
                     }
+                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
+                        return results; // Abort cleanly if plugin is disposing/reloading
+                    }
                     catch (TaskCanceledException) {
-                        this.logger.Warning($"Universalis API request timed out for batch on world {worldId} (Attempt {attempt}/{maxRetries}). Retrying...");
-                        await Task.Delay(TimeSpan.FromSeconds(attempt * 2));
+                        if (attempt < maxRetries) {
+                            this.logger.Warning($"Universalis API request timed out for batch on world {worldId} (Attempt {attempt}/{maxRetries}). Retrying...");
+                            await Task.Delay(TimeSpan.FromSeconds(attempt * 2), cancellationToken);
+                        }
+                        else {
+                            this.logger.Warning($"Universalis API request timed out for batch on world {worldId} (Attempt {attempt}/{maxRetries}).");
+                        }
                     }
                     catch (ObjectDisposedException) {
                         return results; // Abort entirely and silently if plugin reloads
@@ -85,7 +102,9 @@ public class UniversalisClientService : IUniversalisClient, IDisposable {
                     catch (Exception ex) {
                         // Downgraded to Warning: Transient network issues are not fatal plugin errors
                         this.logger.Warning($"Exception during Universalis API call for batch on world {worldId} (Attempt {attempt}/{maxRetries}): {ex.Message}");
-                        await Task.Delay(TimeSpan.FromSeconds(attempt * 2));
+                        if (attempt < maxRetries) {
+                            await Task.Delay(TimeSpan.FromSeconds(attempt * 2), cancellationToken);
+                        }
                     }
                 }
 
@@ -94,9 +113,7 @@ public class UniversalisClientService : IUniversalisClient, IDisposable {
                     continue;
                 }
 
-                if (is404 || response == null) continue;
-
-                var content = await response.Content.ReadAsStringAsync();
+                if (is404 || content == null) continue;
 
                 if (batch.Count == 1) {
                     var data = JsonSerializer.Deserialize<UniversalisResponse>(content);
@@ -131,8 +148,8 @@ public class UniversalisClientService : IUniversalisClient, IDisposable {
         if (data != null) {
             var itemData = new UniversalisItemData {
                 BaseItemId = baseItemId,
-                AveragePriceNq = (uint)Math.Round(data.AveragePriceNq),
-                AveragePriceHq = (uint)Math.Round(data.AveragePriceHq),
+                AveragePriceNq = (uint)Math.Round(Math.Max(0, data.AveragePriceNq)),
+                AveragePriceHq = (uint)Math.Round(Math.Max(0, data.AveragePriceHq)),
                 NqSaleVelocity = data.NqSaleVelocity,
                 HqSaleVelocity = data.HqSaleVelocity
             };
@@ -152,6 +169,8 @@ public class UniversalisClientService : IUniversalisClient, IDisposable {
     }
 
     public void Dispose() {
+        this.disposeCts.Cancel();
         this.httpClient?.Dispose();
+        this.disposeCts.Dispose();
     }
 }

@@ -89,7 +89,7 @@ public class CharacterOverviewMenu : INavigationNode {
             var charData = node.Character;
             var worldName = this.worldDataPresenter.GetWorldName(charData.HomeWorldId);
 
-            if (ImGui.BeginChild($"card_{charData.Name}", new Vector2(0, 110), true)) {
+            if (ImGui.BeginChild($"card_{charData.Name}_{charData.HomeWorldId}", new Vector2(0, 110), true)) {
                 ImGui.TextColored(new Vector4(0.5f, 0.8f, 1.0f, 1.0f), $"{charData.Name} ({worldName})");
                 ImGui.Separator();
 
@@ -110,9 +110,8 @@ public class CharacterOverviewMenu : INavigationNode {
                 if (ImGui.Button(openLabel, new Vector2(buttonWidth, 24))) {
                     this.navigationService.NavigateTo(node);
                 }
-
-                ImGui.EndChild();
             }
+            ImGui.EndChild();
         }
     }
 }

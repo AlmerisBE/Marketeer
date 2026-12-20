@@ -11,6 +11,7 @@ using Marketeer.UI.Localization.Contracts;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Marketeer.Core.CompetitionTracking.Services;
@@ -31,7 +32,7 @@ public class CompetitionMonitorService : ICompetitionMonitorService {
     private IFramework framework;
 
     private bool isMonitoring;
-    private bool isChecking;
+    private int isChecking;
     private DateTime lastBackgroundCheck = DateTime.UtcNow;
     private IReadOnlyList<UndercutItem> undercuts = new List<UndercutItem>();
 
@@ -68,7 +69,7 @@ public class CompetitionMonitorService : ICompetitionMonitorService {
         this.framework = framework;
 
         this.isMonitoring = false;
-        this.isChecking = false;
+        this.isChecking = 0;
     }
 
     public void StartMonitoring() {
@@ -118,7 +119,7 @@ public class CompetitionMonitorService : ICompetitionMonitorService {
         if (!this.isMonitoring || !this.clientState.IsLoggedIn) return;
 
         var config = this.configService.GetConfig();
-        var cacheDuration = TimeSpan.FromMinutes(config.UniversalisCacheMinutes);
+        var cacheDuration = TimeSpan.FromMinutes(Math.Max(1, config.UniversalisCacheMinutes));
 
         if (DateTime.UtcNow - this.lastBackgroundCheck >= cacheDuration) {
             this.lastBackgroundCheck = DateTime.UtcNow;
@@ -142,11 +143,16 @@ public class CompetitionMonitorService : ICompetitionMonitorService {
         this.stateMutator.UpdateItemUndercuts(itemId, Enumerable.Empty<UndercutItem>());
 
         Task.Run(async () => {
-            var allCharacters = this.retainerState.GetAllCharactersListings();
-            var worldId = allCharacters.FirstOrDefault(c => c.Listings.Any(l => l.ItemId == itemId))?.HomeWorldId ?? 0;
-            if (worldId > 0) {
-                uint baseItemId = itemId > 1000000u ? itemId - 1000000u : itemId;
-                await this.priceProvider.ForceRefreshAsync(new[] { baseItemId }, worldId);
+            try {
+                var allCharacters = this.retainerState.GetAllCharactersListings();
+                var worldId = allCharacters.FirstOrDefault(c => c.Listings.Any(l => l.ItemId == itemId))?.HomeWorldId ?? 0;
+                if (worldId > 0) {
+                    uint baseItemId = itemId > 1000000u ? itemId - 1000000u : itemId;
+                    await this.priceProvider.ForceRefreshAsync(new[] { baseItemId }, worldId);
+                }
+            }
+            catch (Exception ex) {
+                this.logger.Error(ex, $"Failed to force-refresh prices after local listing modification for item {itemId}.");
             }
         });
     }
@@ -158,8 +164,7 @@ public class CompetitionMonitorService : ICompetitionMonitorService {
     }
 
     public async Task CheckUndercutsAsync() {
-        if (this.isChecking) return;
-        this.isChecking = true;
+        if (Interlocked.CompareExchange(ref this.isChecking, 1, 0) != 0) return;
 
         try {
             var initialCharacters = this.retainerState.GetAllCharactersListings();
@@ -206,7 +211,7 @@ public class CompetitionMonitorService : ICompetitionMonitorService {
             this.logger.Error(ex, "Failed to check undercuts in background task.");
         }
         finally {
-            this.isChecking = false;
+            Interlocked.Exchange(ref this.isChecking, 0);
         }
     }
 

@@ -33,20 +33,22 @@ public class RetainerStateService : IRetainerStateService {
         var characterKey = $"{playerName}_{worldId}";
 
         var config = this.configurationService.GetConfig();
-        if (!config.FinancialRecords.TryGetValue(characterKey, out var characterData)) return new List<RetainerListing>();
-
         var extractedListings = new List<RetainerListing>();
 
-        foreach (var retainer in characterData.Retainers.Values) {
-            foreach (var listingKvp in retainer.MarketListings) {
-                extractedListings.Add(new RetainerListing {
-                    SlotIndex = listingKvp.Key,
-                    ItemId = listingKvp.Value.ItemId,
-                    Quantity = listingKvp.Value.Quantity,
-                    RetainerName = retainer.Name,
-                    CurrentPrice = listingKvp.Value.PricePerUnit,
-                    IsHq = listingKvp.Value.IsHq
-                });
+        lock (config) {
+            if (!config.FinancialRecords.TryGetValue(characterKey, out var characterData)) return extractedListings;
+
+            foreach (var retainer in characterData.Retainers.Values) {
+                foreach (var listingKvp in retainer.MarketListings) {
+                    extractedListings.Add(new RetainerListing {
+                        SlotIndex = listingKvp.Key,
+                        ItemId = listingKvp.Value.ItemId,
+                        Quantity = listingKvp.Value.Quantity,
+                        RetainerName = retainer.Name,
+                        CurrentPrice = listingKvp.Value.PricePerUnit,
+                        IsHq = listingKvp.Value.IsHq
+                    });
+                }
             }
         }
         return extractedListings;
@@ -61,26 +63,28 @@ public class RetainerStateService : IRetainerStateService {
         var config = this.configurationService.GetConfig();
         var result = new List<CharacterMarketData>();
 
-        foreach (var charData in config.FinancialRecords.Values) {
-            var marketData = new CharacterMarketData {
-                CharacterName = charData.CharacterName,
-                HomeWorldId = charData.HomeWorldId
-            };
+        lock (config) {
+            foreach (var charData in config.FinancialRecords.Values) {
+                var marketData = new CharacterMarketData {
+                    CharacterName = charData.CharacterName,
+                    HomeWorldId = charData.HomeWorldId
+                };
 
-            foreach (var retainer in charData.Retainers.Values) {
-                foreach (var listingKvp in retainer.MarketListings) {
-                    marketData.Listings.Add(new RetainerListing {
-                        SlotIndex = listingKvp.Key,
-                        ItemId = listingKvp.Value.ItemId,
-                        Quantity = listingKvp.Value.Quantity,
-                        RetainerName = retainer.Name,
-                        CurrentPrice = listingKvp.Value.PricePerUnit,
-                        IsHq = listingKvp.Value.IsHq
-                    });
+                foreach (var retainer in charData.Retainers.Values) {
+                    foreach (var listingKvp in retainer.MarketListings) {
+                        marketData.Listings.Add(new RetainerListing {
+                            SlotIndex = listingKvp.Key,
+                            ItemId = listingKvp.Value.ItemId,
+                            Quantity = listingKvp.Value.Quantity,
+                            RetainerName = retainer.Name,
+                            CurrentPrice = listingKvp.Value.PricePerUnit,
+                            IsHq = listingKvp.Value.IsHq
+                        });
+                    }
                 }
-            }
 
-            result.Add(marketData);
+                result.Add(marketData);
+            }
         }
 
         return result;

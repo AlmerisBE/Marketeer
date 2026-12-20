@@ -53,7 +53,10 @@ public class SalesRepository : ISalesRepository {
 
         try {
             this.logger.Info($"Migrating {config.SalesHistory.Count} legacy sales records from JSON to SQLite.");
-            this.AddSales(config.SalesHistory);
+            if (!this.TryAddSales(config.SalesHistory)) {
+                this.logger.Warning("Legacy sales data migration aborted because database insertion failed; legacy records were preserved.");
+                return;
+            }
 
             config.SalesHistory.Clear();
             this.configService.Save();
@@ -65,6 +68,10 @@ public class SalesRepository : ISalesRepository {
     }
 
     public void AddSales(IEnumerable<SaleRecord> newSales) {
+        this.TryAddSales(newSales);
+    }
+
+    private bool TryAddSales(IEnumerable<SaleRecord> newSales) {
         try {
             using var connection = this.databaseService.CreateConnection();
             connection.Open();
@@ -91,7 +98,7 @@ public class SalesRepository : ISalesRepository {
                 pItemId.Value = (long)sale.ItemId;
                 pQuantity.Value = (long)sale.Quantity;
                 pUnitPrice.Value = (long)sale.UnitPrice;
-                pBuyerName.Value = sale.BuyerName;
+                pBuyerName.Value = sale.BuyerName ?? string.Empty;
                 pSaleDate.Value = sale.SaleDate.Ticks;
                 pListingDate.Value = sale.ListingDate.Ticks;
 
@@ -99,9 +106,11 @@ public class SalesRepository : ISalesRepository {
             }
 
             transaction.Commit();
+            return true;
         }
         catch (Exception ex) {
             this.logger.Error(ex, "Failed to insert bulk sales records into the database.");
+            return false;
         }
     }
 
@@ -122,7 +131,7 @@ public class SalesRepository : ISalesRepository {
                     ItemId = (uint)reader.GetInt64(1),
                     Quantity = (uint)reader.GetInt64(2),
                     UnitPrice = (uint)reader.GetInt64(3),
-                    BuyerName = reader.GetString(4),
+                    BuyerName = reader.IsDBNull(4) ? string.Empty : reader.GetString(4),
                     SaleDate = new DateTime(reader.GetInt64(5), DateTimeKind.Local),
                     ListingDate = new DateTime(reader.GetInt64(6), DateTimeKind.Local)
                 });
@@ -146,8 +155,8 @@ public class SalesRepository : ISalesRepository {
             using var reader = command.ExecuteReader();
             if (reader.Read() && !reader.IsDBNull(0) && reader.GetInt32(0) > 0) {
                 int count = reader.GetInt32(0);
-                uint totalItems = (uint)reader.GetInt64(1);
-                ulong totalRevenue = (ulong)reader.GetInt64(2);
+                uint totalItems = reader.IsDBNull(1) ? 0u : (uint)reader.GetInt64(1);
+                ulong totalRevenue = reader.IsDBNull(2) ? 0ul : (ulong)reader.GetInt64(2);
 
                 return new SalesGlobalSummary {
                     TotalSalesCount = count,
@@ -261,7 +270,7 @@ public class SalesRepository : ISalesRepository {
                     ItemId = (uint)reader.GetInt64(1),
                     Quantity = (uint)reader.GetInt64(2),
                     UnitPrice = (uint)reader.GetInt64(3),
-                    BuyerName = reader.GetString(4),
+                    BuyerName = reader.IsDBNull(4) ? string.Empty : reader.GetString(4),
                     SaleDate = new DateTime(reader.GetInt64(5), DateTimeKind.Local),
                     ListingDate = new DateTime(reader.GetInt64(6), DateTimeKind.Local)
                 });

@@ -188,6 +188,12 @@ public class HybridAutomationService : IHybridAutomationService, IDisposable {
 
         if (listing == null || fetchTask == null) return;
 
+        if (fetchTask.IsFaulted || fetchTask.IsCanceled) {
+            this.logger.Error(fetchTask.Exception?.GetBaseException() ?? new Exception("Price fetch task was canceled."), $"[HybridAutomation] Price fetch failed for {listing.ItemName}. Aborting.");
+            this.Abort();
+            return;
+        }
+
         var pricing = fetchTask.Result.FirstOrDefault(p => p.ItemId == listing.ItemId) ?? new MarketItemPricing { ItemId = listing.ItemId };
         var calcResult = this.priceCalculationService.CalculateTargetPrice(listing.ItemId, listing.PricePerUnit, pricing, listing.IsHq);
 
@@ -236,11 +242,13 @@ public class HybridAutomationService : IHybridAutomationService, IDisposable {
         this.guidanceService.ClearInstruction();
         this.IsActive = false;
         this.currentListing = null;
+        this.priceFetchTask = null;
     }
 
     private void Abort() {
         this.IsActive = false;
         this.currentListing = null;
+        this.priceFetchTask = null;
         this.uiInteraction.CloseUnexpectedWindows();
     }
 

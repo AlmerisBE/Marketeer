@@ -61,14 +61,14 @@ public class MainWindow : Window {
                 ImGui.TableNextColumn();
                 if (ImGui.BeginChild("SidebarScrollArea", new Vector2(0f, 0f), false)) {
                     this.DrawSidebar();
-                    ImGui.EndChild();
                 }
+                ImGui.EndChild();
 
                 ImGui.TableNextColumn();
                 if (ImGui.BeginChild("ContentScrollArea", new Vector2(0f, 0f), false)) {
                     if (this.navigationService.CurrentNode != null) this.navigationService.CurrentNode.DrawContent();
-                    ImGui.EndChild();
                 }
+                ImGui.EndChild();
 
                 ImGui.EndTable();
             }
@@ -172,9 +172,10 @@ public class MainWindow : Window {
             foreach (var action in this.toolbarActions) {
                 if (!isFirst) ImGui.SameLine();
 
-                if (!action.IsEnabled) ImGui.BeginDisabled();
+                bool isDisabled = !action.IsEnabled;
+                if (isDisabled) ImGui.BeginDisabled();
                 if (ImGui.Button(action.Name)) action.Execute();
-                if (!action.IsEnabled) ImGui.EndDisabled();
+                if (isDisabled) ImGui.EndDisabled();
 
                 if (ImGui.IsItemHovered()) ImGui.SetTooltip(action.Tooltip);
 

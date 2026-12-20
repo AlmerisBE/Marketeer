@@ -117,6 +117,7 @@ public class RetainerOrchestratorService : IRetainerOrchestratorService, IDispos
                             this.hasReachedTargetMenu = false;
                             this.currentTask.OnMenuClosed(this.currentRetainer);
                             this.currentRetainer = string.Empty; // Force moving to the next retainer natively
+                            this.timeoutAt = DateTime.UtcNow.AddSeconds(20); // Restore timeout while returning to RetainerList
                         }
                     }
                 }

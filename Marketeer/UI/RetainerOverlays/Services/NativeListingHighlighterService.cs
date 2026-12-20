@@ -105,7 +105,7 @@ public class NativeListingHighlighterService : IDisposable {
     }
 
     private unsafe void TraverseAndHighlight(AtkUldManager* uldManager, HashSet<string> allItems, HashSet<(string ItemName, uint Price, uint Quantity, PricingAction Action)> actionItems) {
-        if (uldManager == null) return;
+        if (uldManager == null || uldManager->NodeList == null) return;
 
         for (int i = 0; i < uldManager->NodeListCount; i++) {
             var node = uldManager->NodeList[i];
@@ -198,7 +198,7 @@ public class NativeListingHighlighterService : IDisposable {
     }
 
     private unsafe void CollectVisibleTextNodes(AtkUldManager* uldManager, List<nint> list) {
-        if (uldManager == null) return;
+        if (uldManager == null || uldManager->NodeList == null) return;
 
         for (int i = 0; i < uldManager->NodeListCount; i++) {
             var node = uldManager->NodeList[i];

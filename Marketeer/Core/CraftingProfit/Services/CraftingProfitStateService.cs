@@ -7,6 +7,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Marketeer.Core.CraftingProfit.Services;
@@ -21,7 +22,7 @@ public class CraftingProfitStateService : ICraftingProfitStateService, IDisposab
     private ILoggerService logger;
 
     private ConcurrentDictionary<uint, CraftingProfitResult> evaluations = new();
-    private bool isEvaluating;
+    private int isEvaluating;
 
     public IReadOnlyDictionary<uint, CraftingProfitResult> Evaluations => this.evaluations;
 
@@ -97,16 +98,14 @@ public class CraftingProfitStateService : ICraftingProfitStateService, IDisposab
     }
 
     public async Task EvaluateAllAsync() {
-        if (this.isEvaluating) {
-            return;
-        }
-
         var localPlayer = this.objectTable.LocalPlayer;
         if (localPlayer == null) {
             return;
         }
 
-        this.isEvaluating = true;
+        if (Interlocked.CompareExchange(ref this.isEvaluating, 1, 0) != 0) {
+            return;
+        }
 
         try {
             var configs = this.repository.GetAllConfigs();
@@ -117,7 +116,7 @@ public class CraftingProfitStateService : ICraftingProfitStateService, IDisposab
             this.logger.Error(ex, "Failed to complete full crafting profit evaluation pass.");
         }
         finally {
-            this.isEvaluating = false;
+            Interlocked.Exchange(ref this.isEvaluating, 0);
         }
     }
 }

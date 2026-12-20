@@ -9,6 +9,7 @@ using Marketeer.UI.Localization.Contracts;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Marketeer.Core.MarketWatch.Services;
@@ -25,7 +26,7 @@ public class MarketWatchPoller : IDisposable {
     private IConfigurationService configService;
     private ILocalizationService localization;
 
-    private bool isProcessing;
+    private int isProcessing;
     private DateTime lastBackgroundCheck = DateTime.UtcNow;
 
     public MarketWatchPoller(
@@ -77,7 +78,7 @@ public class MarketWatchPoller : IDisposable {
         if (!this.clientState.IsLoggedIn) return;
 
         var config = this.configService.GetConfig();
-        var cacheDuration = TimeSpan.FromMinutes(config.UniversalisCacheMinutes);
+        var cacheDuration = TimeSpan.FromMinutes(Math.Max(1, config.UniversalisCacheMinutes));
 
         if (DateTime.UtcNow - this.lastBackgroundCheck >= cacheDuration) {
             this.lastBackgroundCheck = DateTime.UtcNow;
@@ -86,7 +87,7 @@ public class MarketWatchPoller : IDisposable {
     }
 
     private void OnPricesUpdated(uint worldId, IEnumerable<uint> updatedItemIds) {
-        if (this.isProcessing) return;
+        if (Volatile.Read(ref this.isProcessing) != 0) return;
 
         var watchedItemIds = this.repository.GetAllWatchedItems().Select(w => w.ItemId);
         if (watchedItemIds.Any(id => updatedItemIds.Contains(id))) {
@@ -95,7 +96,7 @@ public class MarketWatchPoller : IDisposable {
     }
 
     public async Task ProcessMarketAnalysisAsync(bool bypassCache = false) {
-        this.isProcessing = true;
+        if (Interlocked.CompareExchange(ref this.isProcessing, 1, 0) != 0) return;
 
         try {
             var oldAlerts = this.alertState.LatestAlerts;
@@ -118,8 +119,9 @@ public class MarketWatchPoller : IDisposable {
 
                 this.chatGui.Print($"[Marketeer] {summaryMsg}");
 
+                var watchedItems = this.repository.GetAllWatchedItems();
                 foreach (var alert in freshlyTriggeredAlerts) {
-                    this.NotifyAlert(alert);
+                    this.NotifyAlert(alert, watchedItems);
                 }
             }
         }
@@ -127,12 +129,12 @@ public class MarketWatchPoller : IDisposable {
             this.logger.Error(ex, "Failed to process market watch analysis on cache update.");
         }
         finally {
-            this.isProcessing = false;
+            Interlocked.Exchange(ref this.isProcessing, 0);
         }
     }
 
-    private void NotifyAlert(MarketWatchAlert alert) {
-        var watchedItem = this.repository.GetAllWatchedItems().FirstOrDefault(i => i.ItemId == alert.ItemId && i.IsHighQuality == alert.IsHighQuality);
+    private void NotifyAlert(MarketWatchAlert alert, IReadOnlyList<WatchedItem> watchedItems) {
+        var watchedItem = watchedItems.FirstOrDefault(i => i.ItemId == alert.ItemId && i.IsHighQuality == alert.IsHighQuality);
         if (watchedItem != null && !watchedItem.EnableNotifications) return;
 
         var hqSymbol = alert.IsHighQuality ? " \uE03C" : "";

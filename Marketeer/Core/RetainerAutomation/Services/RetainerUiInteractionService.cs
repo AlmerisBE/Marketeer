@@ -142,6 +142,8 @@ public unsafe class RetainerUiInteractionService : IRetainerUiInteractionService
         var values = stackalloc AtkValue[2];
         values[0].Type = AtkValueType.Int;
         values[0].Int = 2;
+        values[1].Type = AtkValueType.Int;
+        values[1].Int = 0;
 
         addon->FireCallback(2u, values, true);
     }
@@ -192,19 +194,24 @@ public unsafe class RetainerUiInteractionService : IRetainerUiInteractionService
 
         var listener = (AtkEventListener*)listenerAddr;
 
-        var eventData = Marshal.AllocHGlobal(0x40);
-        for (var i = 0; i < 0x40; i++) Marshal.WriteByte(eventData, i, 0);
+        var eventData = IntPtr.Zero;
+        var eventParamData = IntPtr.Zero;
+        try {
+            eventData = Marshal.AllocHGlobal(0x40);
+            for (var i = 0; i < 0x40; i++) Marshal.WriteByte(eventData, i, 0);
 
-        Marshal.WriteIntPtr(eventData, 0x8, new IntPtr(targetNode));
-        Marshal.WriteIntPtr(eventData, 0x10, listenerAddr);
+            Marshal.WriteIntPtr(eventData, 0x8, new IntPtr(targetNode));
+            Marshal.WriteIntPtr(eventData, 0x10, listenerAddr);
 
-        var eventParamData = Marshal.AllocHGlobal(0x40);
-        for (var i = 0; i < 0x40; i++) Marshal.WriteByte(eventParamData, i, 0);
+            eventParamData = Marshal.AllocHGlobal(0x40);
+            for (var i = 0; i < 0x40; i++) Marshal.WriteByte(eventParamData, i, 0);
 
-        listener->ReceiveEvent((AtkEventType)eventType, (int)eventParam, (AtkEvent*)eventData, (AtkEventData*)eventParamData);
-
-        Marshal.FreeHGlobal(eventData);
-        Marshal.FreeHGlobal(eventParamData);
+            listener->ReceiveEvent((AtkEventType)eventType, (int)eventParam, (AtkEvent*)eventData, (AtkEventData*)eventParamData);
+        }
+        finally {
+            if (eventData != IntPtr.Zero) Marshal.FreeHGlobal(eventData);
+            if (eventParamData != IntPtr.Zero) Marshal.FreeHGlobal(eventParamData);
+        }
     }
 
     public unsafe bool GetActiveRetainerSellItemData(out List<string> windowTexts, out uint currentPrice) {
@@ -215,7 +222,7 @@ public unsafe class RetainerUiInteractionService : IRetainerUiInteractionService
         if (addonPtr.Address == IntPtr.Zero) return false;
 
         var addon = (AtkUnitBase*)addonPtr.Address;
-        if (!addon->IsVisible) return false;
+        if (!addon->IsVisible || addon->UldManager.NodeList == null) return false;
 
         for (int i = 0; i < addon->UldManager.NodeListCount; i++) {
             var node = addon->UldManager.NodeList[i];
@@ -267,7 +274,7 @@ public unsafe class RetainerUiInteractionService : IRetainerUiInteractionService
 
         var addon = (AddonRetainerSell*)addonPtr.Address;
 
-        if (addon->AtkUnitBase.UldManager.NodeListCount > 15) {
+        if (addon->AtkUnitBase.UldManager.NodeList != null && addon->AtkUnitBase.UldManager.NodeListCount > 15) {
             var priceNode = addon->AtkUnitBase.UldManager.NodeList[15];
             if (priceNode != null && (ushort)priceNode->Type >= 1000) {
                 var compNode = (AtkComponentNode*)priceNode;
@@ -340,6 +347,8 @@ public unsafe class RetainerUiInteractionService : IRetainerUiInteractionService
         if (addonPtr.Address == IntPtr.Zero) return -1;
 
         var addon = (AtkUnitBase*)addonPtr.Address;
+        if (addon->AtkValues == null) return -1;
+
         var normalizedSearches = localizedTexts.Select(t => t.Replace("'", "").Replace("’", "").ToLowerInvariant().Trim()).ToList();
 
         for (int i = 8; i < addon->AtkValuesCount; i++) {
@@ -440,7 +449,7 @@ public unsafe class RetainerUiInteractionService : IRetainerUiInteractionService
         var listComponent = (AtkComponentList*)((AtkComponentNode*)listNode)->Component;
         if (listComponent == null) return null;
 
-        if (index < 0 || index >= listComponent->ListLength) return null;
+        if (index < 0 || index >= listComponent->ListLength || listComponent->ItemRendererList == null) return null;
 
         var renderer = listComponent->ItemRendererList[index].AtkComponentListItemRenderer;
         if (renderer == null) return null;
